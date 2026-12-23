@@ -1,119 +1,79 @@
 const API_URL = import.meta.env.DEV ? 'http://localhost:3000/api' : '/api';
 
-export const fetchGoals = async () => {
-  const res = await fetch(`${API_URL}/goals`);
-  if (!res.ok) throw new Error('Failed to fetch goals');
-  return res.json();
-};
+async function request(path, options = {}) {
+  const res = await fetch(`${API_URL}${path}`, {
+    credentials: 'include',
+    headers: {
+      ...(options.body ? { 'Content-Type': 'application/json' } : {}),
+      ...(options.headers || {})
+    },
+    ...options
+  });
 
-export const createGoal = async (goalData) => {
-  const res = await fetch(`${API_URL}/goals`, {
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    const err = new Error(data.error || `Request failed (${res.status})`);
+    err.status = res.status;
+    throw err;
+  }
+  return data;
+}
+
+// --- AUTH ---
+export const checkAuthStatus = () => request('/auth/status');
+export const loginWithPasscode = (passcode) =>
+  request('/auth/login', { method: 'POST', body: JSON.stringify({ passcode }) });
+export const logout = () => request('/auth/logout', { method: 'POST' });
+
+// --- BOOTSTRAP ---
+export const fetchBootstrap = () => request('/bootstrap');
+
+// --- GOALS ---
+export const fetchGoals = () => request('/goals');
+export const createGoal = (goalData) =>
+  request('/goals', { method: 'POST', body: JSON.stringify(goalData) });
+export const updateGoal = (id, updates) =>
+  request(`/goals/${encodeURIComponent(id)}`, { method: 'PUT', body: JSON.stringify(updates) });
+export const restoreGoal = (id) =>
+  request(`/goals/${encodeURIComponent(id)}/restore`, { method: 'POST' });
+export const deleteGoal = (id) =>
+  request(`/goals/${encodeURIComponent(id)}`, { method: 'DELETE' });
+
+// --- GOAL TASKS ---
+export const toggleGoalTask = (id) =>
+  request(`/goal-tasks/${encodeURIComponent(id)}/toggle`, { method: 'POST' });
+
+// --- TASKS ---
+export const fetchTasks = () => request('/tasks');
+export const createTask = (taskData) =>
+  request('/tasks', { method: 'POST', body: JSON.stringify(taskData) });
+export const updateTask = (id, updates) =>
+  request(`/tasks/${encodeURIComponent(id)}`, { method: 'PUT', body: JSON.stringify(updates) });
+export const deleteTask = (id) =>
+  request(`/tasks/${encodeURIComponent(id)}`, { method: 'DELETE' });
+
+// --- REMINDERS ---
+export const fetchReminders = () => request('/reminders');
+export const createReminder = (reminderData) =>
+  request('/reminders', { method: 'POST', body: JSON.stringify(reminderData) });
+export const updateReminder = (id, updates) =>
+  request(`/reminders/${encodeURIComponent(id)}`, { method: 'PUT', body: JSON.stringify(updates) });
+export const deleteReminder = (id) =>
+  request(`/reminders/${encodeURIComponent(id)}`, { method: 'DELETE' });
+
+// --- SETTINGS ---
+export const updateSettings = (updates) =>
+  request('/settings', { method: 'PUT', body: JSON.stringify(updates) });
+
+// --- ASSISTANT ---
+export const sendAssistantMessage = (message) =>
+  request('/assistant/chat', { method: 'POST', body: JSON.stringify({ message }) });
+export const resolveProposal = (proposalId, decision) =>
+  request(`/assistant/proposals/${encodeURIComponent(proposalId)}/resolve`, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(goalData)
+    body: JSON.stringify({ decision })
   });
-  if (!res.ok) throw new Error('Failed to create goal');
-  return res.json();
-};
-
-export const deleteGoal = async (id) => {
-  const res = await fetch(`${API_URL}/goals/${id}`, { method: 'DELETE' });
-  if (!res.ok) throw new Error('Failed to delete goal');
-  return res.json();
-};
-
-export const updateGoal = async (id, updates) => {
-  const res = await fetch(`${API_URL}/goals/${id}`, {
-    method: 'PUT',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(updates)
-  });
-  if (!res.ok) throw new Error('Failed to update goal');
-  return res.json();
-};
-
-export const fetchTasks = async () => {
-  const res = await fetch(`${API_URL}/tasks`);
-  if (!res.ok) throw new Error('Failed to fetch tasks');
-  return res.json();
-};
-
-export const createTask = async (taskData) => {
-  const res = await fetch(`${API_URL}/tasks`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(taskData)
-  });
-  if (!res.ok) throw new Error('Failed to create task');
-  return res.json();
-};
-
-export const updateTask = async (id, updates) => {
-  const res = await fetch(`${API_URL}/tasks/${id}`, {
-    method: 'PUT',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(updates)
-  });
-  if (!res.ok) throw new Error('Failed to update task');
-  return res.json();
-};
-
-export const deleteTask = async (id) => {
-  const res = await fetch(`${API_URL}/tasks/${id}`, { method: 'DELETE' });
-  if (!res.ok) throw new Error('Failed to delete task');
-  return res.json();
-};
-
-export const fetchLogs = async () => {
-  const res = await fetch(`${API_URL}/logs`);
-  if (!res.ok) throw new Error('Failed to fetch logs');
-  return res.json();
-};
-
-export const createLogs = async (entries, note, date) => {
-  const res = await fetch(`${API_URL}/logs`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ entries, note, date })
-  });
-  if (!res.ok) throw new Error('Failed to create logs');
-  return res.json();
-};
-
-export const deleteLog = async (id) => {
-  const res = await fetch(`${API_URL}/logs/${id}`, { method: 'DELETE' });
-  if (!res.ok) throw new Error('Failed to delete log');
-  return res.json();
-};
-
-export const fetchReminders = async () => {
-  const res = await fetch(`${API_URL}/reminders`);
-  if (!res.ok) throw new Error('Failed to fetch reminders');
-  return res.json();
-};
-
-export const createReminder = async (reminderData) => {
-  const res = await fetch(`${API_URL}/reminders`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(reminderData)
-  });
-  if (!res.ok) throw new Error('Failed to create reminder');
-  return res.json();
-};
-
-export const updateReminder = async (id, updates) => {
-  const res = await fetch(`${API_URL}/reminders/${id}`, {
-    method: 'PUT',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(updates)
-  });
-  if (!res.ok) throw new Error('Failed to update reminder');
-  return res.json();
-};
-
-export const deleteReminder = async (id) => {
-  const res = await fetch(`${API_URL}/reminders/${id}`, { method: 'DELETE' });
-  if (!res.ok) throw new Error('Failed to delete reminder');
-  return res.json();
-};
+export const undoAssistantAction = (undoId) =>
+  request(`/assistant/undo/${encodeURIComponent(undoId)}`, { method: 'POST' });
+export const clearAssistantChat = () =>
+  request('/assistant/messages', { method: 'DELETE' });
