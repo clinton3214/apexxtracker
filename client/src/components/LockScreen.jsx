@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Lock, ArrowRight, Loader2 } from 'lucide-react';
+import { ArrowRight, Loader2 } from 'lucide-react';
 import { AmbientBackdrop } from './AmbientBackdrop';
 import { GlassButton, GlassCard, GlassInput } from './ui/Glass';
 
@@ -27,9 +27,9 @@ export function LockScreen({ configured, onUnlock }) {
       <AmbientBackdrop />
       <GlassCard glow="ember" pos="bottom" className="page-enter w-full max-w-sm rounded-[30px] p-6 sm:p-7">
         <div className="flex flex-col items-center text-center">
-          <span className="glass-primary inline-flex size-14 items-center justify-center rounded-full">
-            <Lock className="size-6" aria-hidden />
-          </span>
+          <div className="inline-flex size-16 items-center justify-center overflow-hidden rounded-2xl bg-white p-1.5 shadow-[0_14px_34px_-12px_rgba(0,0,0,0.45)] ring-1 ring-white/40">
+            <img src="/logo.png" alt="Apexx Tracker logo" className="size-full object-contain" />
+          </div>
 
           <p className="mt-5 text-[11px] font-medium uppercase tracking-[0.24em] text-muted-foreground">
             Apexx Tracker

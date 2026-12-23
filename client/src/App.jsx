@@ -79,7 +79,7 @@ export default function App() {
         try {
           new Notification(item.title, {
             body: item.body || item.eyebrow || 'Apexx Tracker',
-            icon: '/favicon.svg'
+            icon: '/icon-192.png'
           });
         } catch {
           // ignore if blocked in mobile webview
