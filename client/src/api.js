@@ -65,6 +65,15 @@ export const deleteReminder = (id) =>
 export const updateSettings = (updates) =>
   request('/settings', { method: 'PUT', body: JSON.stringify(updates) });
 
+// --- WEB PUSH ---
+export const fetchPushStatus = () => request('/push/status');
+export const subscribePushDevice = (subscription) =>
+  request('/push/subscribe', { method: 'POST', body: JSON.stringify({ subscription }) });
+export const unsubscribePushDevice = (endpoint) =>
+  request('/push/unsubscribe', { method: 'POST', body: JSON.stringify({ endpoint }) });
+export const sendTestPushNotification = () =>
+  request('/push/test', { method: 'POST' });
+
 // --- ASSISTANT ---
 export const sendAssistantMessage = (message) =>
   request('/assistant/chat', { method: 'POST', body: JSON.stringify({ message }) });

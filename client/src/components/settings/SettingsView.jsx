@@ -1,30 +1,49 @@
 import React from 'react';
-import { Bell, LogOut, Moon, Sparkles, Sun } from 'lucide-react';
+import { Bell, Lock, LogOut, Moon, Sparkles, Sun } from 'lucide-react';
 import { PageHeader } from '../PageHeader';
 import { GlassButton, GlassCard, SegmentedControl, Toggle } from '../ui/Glass';
+
+const LOCK_OPTIONS = [
+  { value: 'immediately', label: 'On leave' },
+  { value: '1min', label: '1 min' },
+  { value: '5min', label: '5 min' },
+  { value: 'never', label: 'Never' }
+];
 
 export function SettingsView({
   settings,
   permissionState,
+  pushState,
+  notificationMeta,
   onUpdateSettings,
   onTestNotification,
   onLogout
 }) {
-  const permissionText =
-    permissionState === 'unsupported'
-      ? 'This browser does not support native notifications — stylish in-app cards will still appear.'
+  const pushSummary = !pushState?.supported
+    ? 'This browser does not support closed-app Web Push — stylish in-app cards will still appear.'
+    : !pushState?.configured
+      ? 'Waiting for VAPID keys on Render (in-app hourly cards still work).'
       : permissionState === 'denied'
-        ? 'Browser permission is blocked. Enable it in site settings to get system alerts too.'
-        : permissionState === 'granted'
-          ? 'Browser notifications allowed for this device.'
-          : 'Turn on to receive browser alerts and themed reminder cards.';
+        ? 'Blocked in browser settings. Allow notifications in site settings to get lock-screen alerts.'
+        : pushState.subscribed
+          ? `Server Web Push active on this device (${pushState.deviceCount} device${pushState.deviceCount === 1 ? '' : 's'} registered).`
+          : 'Toggle On to register this device for hourly alerts even when closed.';
+
+  const lockDesc =
+    settings.lockMode === 'immediately'
+      ? 'Requires your passcode every time you leave the app/site and come back.'
+      : settings.lockMode === '1min'
+        ? 'Requires your passcode after being away for 1 minute.'
+        : settings.lockMode === '5min'
+          ? 'Requires your passcode after being away for 5 minutes.'
+          : 'Stays unlocked on this device until you tap Lock app.';
 
   return (
     <div className="flex flex-col gap-5">
       <PageHeader eyebrow="Apexx Tracker" title="Settings" />
 
       <section aria-label="Notifications" className="flex flex-col gap-2.5">
-        <h2 className="px-1 text-sm font-semibold text-foreground">Browser Notifications</h2>
+        <h2 className="px-1 text-sm font-semibold text-foreground">Hourly Browser Notifications</h2>
         <GlassCard glow="ember" pos="left" className="flex flex-col gap-4 rounded-[24px] p-4">
           <div className="flex items-center justify-between gap-4">
             <div className="flex min-w-0 items-start gap-3">
@@ -32,27 +51,29 @@ export function SettingsView({
                 <Bell className="size-[18px]" aria-hidden />
               </span>
               <div className="min-w-0">
-                <p className="text-sm font-medium text-foreground">Reminders &amp; goal alerts</p>
+                <p className="text-sm font-medium text-foreground">Every hour reminder</p>
                 <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
                   {settings.notifications ? 'On — ' : 'Off — '}
-                  {permissionText}
+                  {pushSummary}
                 </p>
               </div>
             </div>
             <Toggle
               checked={Boolean(settings.notifications)}
               onChange={enabled => onUpdateSettings({ notifications: enabled })}
-              label="Browser notifications"
+              label="Hourly browser notifications"
             />
           </div>
 
-          <div className="flex items-center justify-between gap-3 border-t border-foreground/10 pt-3">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-t border-foreground/10 pt-3">
             <p className="text-[11px] text-muted-foreground">
-              Uses Africa/Lagos time · no Telegram alerts
+              {notificationMeta?.lastSentLabel
+                ? `Last sent: ${notificationMeta.lastSentLabel}`
+                : 'Uses Africa/Lagos time · runs every hour'}
             </p>
             <GlassButton variant="glass" size="sm" onClick={onTestNotification}>
               <Sparkles className="size-3.5 text-ember" aria-hidden />
-              Test alert card
+              Send test push
             </GlassButton>
           </div>
         </GlassCard>
@@ -81,18 +102,33 @@ export function SettingsView({
       </section>
 
       <section aria-label="Security" className="flex flex-col gap-2.5">
-        <h2 className="px-1 text-sm font-semibold text-foreground">Security</h2>
-        <GlassCard glow="quiet" className="flex items-center justify-between gap-4 rounded-[24px] p-4">
-          <div className="min-w-0">
-            <p className="text-sm font-medium text-foreground">Passcode lock</p>
-            <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
-              Sign out to lock this browser until the passcode is entered again.
-            </p>
+        <h2 className="px-1 text-sm font-semibold text-foreground">Passcode &amp; Auto-Lock</h2>
+        <GlassCard glow="quiet" className="flex flex-col gap-4 rounded-[24px] p-4">
+          <div className="flex items-start gap-3">
+            <span className="glass glass-quiet inline-flex size-10 shrink-0 items-center justify-center rounded-full text-ember">
+              <Lock className="size-[18px]" aria-hidden />
+            </span>
+            <div className="min-w-0">
+              <p className="text-sm font-medium text-foreground">Ask for passcode when returning</p>
+              <p className="mt-1 text-xs leading-relaxed text-muted-foreground">{lockDesc}</p>
+            </div>
           </div>
-          <GlassButton variant="danger" size="sm" onClick={onLogout}>
-            <LogOut className="size-3.5" aria-hidden />
-            Lock app
-          </GlassButton>
+
+          <SegmentedControl
+            label="Auto-lock timing"
+            value={settings.lockMode || 'immediately'}
+            onChange={lockMode => onUpdateSettings({ lockMode })}
+            className="w-full"
+            options={LOCK_OPTIONS}
+          />
+
+          <div className="flex items-center justify-between gap-3 border-t border-foreground/10 pt-3">
+            <p className="text-[11px] text-muted-foreground">Lock right now on this device</p>
+            <GlassButton variant="danger" size="sm" onClick={onLogout}>
+              <LogOut className="size-3.5" aria-hidden />
+              Lock app
+            </GlassButton>
+          </div>
         </GlassCard>
       </section>
 

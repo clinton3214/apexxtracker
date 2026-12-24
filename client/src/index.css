@@ -144,6 +144,22 @@
   input[type='time'] {
     font-variant-numeric: tabular-nums;
   }
+  /* Prevent iOS Safari zoom-on-focus when typing on mobile */
+  @media (max-width: 640px) {
+    input,
+    textarea,
+    select {
+      font-size: 16px;
+    }
+  }
+}
+
+.no-scrollbar {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
 }
 
 @layer components {

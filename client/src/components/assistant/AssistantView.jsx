@@ -25,6 +25,7 @@ const SUGGESTIONS = [
 export function AssistantView({
   messages,
   sending,
+  keyboardOpen = false,
   onSend,
   onResolveProposal,
   onUndo,
@@ -50,7 +51,14 @@ export function AssistantView({
   }
 
   return (
-    <section className="flex min-h-[calc(100dvh-10rem)] flex-1 flex-col">
+    <section
+      className="flex flex-1 flex-col"
+      style={{
+        minHeight: keyboardOpen
+          ? 'calc(var(--vvh, 100dvh) - 3.5rem)'
+          : 'calc(100dvh - 10rem)'
+      }}
+    >
       <PageHeader
         eyebrow="Apexx Tracker · Gemini"
         title="Assistant"
@@ -86,11 +94,18 @@ export function AssistantView({
             </div>
           </div>
         ) : null}
-        <div ref={endRef} className="scroll-mb-60" />
+        <div ref={endRef} className={keyboardOpen ? 'scroll-mb-36' : 'scroll-mb-60'} />
       </div>
 
-      <div className="sticky bottom-[calc(5.9rem+env(safe-area-inset-bottom))] z-20 mt-5 flex flex-col gap-2.5 before:pointer-events-none before:absolute before:-inset-x-4 before:-top-10 before:bottom-0 before:-z-10 before:bg-gradient-to-t before:from-background before:via-background/90 before:to-transparent">
-        <div className="flex flex-wrap gap-2">
+      <div
+        className={cn(
+          'sticky z-20 mt-4 flex flex-col gap-2 before:pointer-events-none before:absolute before:-inset-x-4 before:-top-8 before:bottom-0 before:-z-10 before:bg-gradient-to-t before:from-background before:via-background/90 before:to-transparent',
+          keyboardOpen
+            ? 'bottom-[max(0.5rem,env(safe-area-inset-bottom))] pb-1'
+            : 'bottom-[calc(5.9rem+env(safe-area-inset-bottom))]'
+        )}
+      >
+        <div className="no-scrollbar flex flex-nowrap gap-2 overflow-x-auto pb-0.5 sm:flex-wrap sm:overflow-visible">
           {SUGGESTIONS.map(suggestion => {
             const Icon = suggestion.icon;
             return (

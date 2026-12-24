@@ -361,7 +361,7 @@ function GoalDetailContent({ goal, onUpdate, onComplete, onDelete, onClose }) {
             ))}
           </div>
 
-          <div className="flex gap-2 pt-1">
+          <div className="sticky bottom-0 -mx-5 flex gap-2 border-t border-foreground/10 bg-[var(--sheet-bg)] px-5 pb-1 pt-3 backdrop-blur-xl sm:-mx-6 sm:px-6">
             <GlassButton variant="glass" className="flex-1" onClick={() => setEditing(false)}>
               Cancel
             </GlassButton>

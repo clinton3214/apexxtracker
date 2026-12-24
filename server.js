@@ -5,6 +5,7 @@ const { initDB } = require('./database');
 const auth = require('./lib/auth');
 const actions = require('./lib/actions');
 const assistant = require('./lib/geminiAssistant');
+const webPush = require('./lib/webPush');
 const { lagosTodayKey, lagosTimeHHMM } = require('./lib/lagosDates');
 
 const app = express();
@@ -73,6 +74,21 @@ app.post('/api/auth/login', (req, res) => {
 app.post('/api/auth/logout', (req, res) => {
   auth.clearSessionCookie(res);
   res.json({ authenticated: false });
+});
+
+// --- WEB PUSH CRON TRIGGER (PUBLIC, SECRET-PROTECTED FOR cron-job.org) ---
+app.get('/api/cron/push', async (req, res) => {
+  const providedKey = String(req.query.key || req.headers['x-push-secret'] || '');
+  if (!webPush.verifyPushSecret(providedKey)) {
+    return res.status(401).json({ error: 'Unauthorized: invalid or missing PUSH_SECRET.' });
+  }
+  try {
+    const force = req.query.force === '1' || req.query.force === 'true';
+    const result = await webPush.runHourlyPushCheck({ source: 'cron', force });
+    res.json(result);
+  } catch (error) {
+    res.status(500).json({ error: error.message });
+  }
 });
 
 // --- PROTECT ALL REMAINING /api ROUTES ---
@@ -326,6 +342,53 @@ app.delete('/api/assistant/messages', async (req, res) => {
   }
 });
 
+// --- WEB PUSH ---
+app.get('/api/push/status', async (req, res) => {
+  try {
+    const { publicKey } = webPush.getVapidConfig();
+    const [deviceCount, lastSentAt] = await Promise.all([
+      webPush.getSubscriptionCount(),
+      webPush.getLastPushSentAt()
+    ]);
+    res.json({
+      configured: webPush.isWebPushConfigured(),
+      publicKey: webPush.isWebPushConfigured() ? publicKey : '',
+      deviceCount,
+      lastSentAt
+    });
+  } catch (error) {
+    res.status(500).json({ error: error.message });
+  }
+});
+
+app.post('/api/push/subscribe', async (req, res) => {
+  try {
+    const result = await webPush.saveSubscription(req.body?.subscription, req.headers['user-agent'] || '');
+    res.json(result);
+  } catch (error) {
+    res.status(400).json({ error: error.message });
+  }
+});
+
+app.post('/api/push/unsubscribe', async (req, res) => {
+  try {
+    const result = await webPush.removeSubscription(req.body?.endpoint);
+    res.json(result);
+  } catch (error) {
+    res.status(400).json({ error: error.message });
+  }
+});
+
+app.post('/api/push/test', async (req, res) => {
+  try {
+    const result = await webPush.sendTestPush();
+    res.json(result);
+  } catch (error) {
+    const status = error.code === 'NOT_CONFIGURED' ? 503 : 500;
+    res.status(status).json({ error: error.message });
+  }
+});
+
 // Catch-all for SPA frontend routes
 app.get(/.*/, (req, res) => {
   res.sendFile(path.join(__dirname, 'client/dist/index.html'));
@@ -333,6 +396,14 @@ app.get(/.*/, (req, res) => {
 
 initDB().then(() => {
   app.listen(PORT, () => {
-    console.log(`Apexx Tracker server listening on port ${PORT} (browser notifications only; Africa/Lagos time).`);
+    console.log(`Apexx Tracker server listening on port ${PORT} (Web Push + browser notifications; Africa/Lagos time).`);
+
+    // Backup internal hourly timer (cron-job.org hitting /api/cron/push wakes free-tier Render)
+    const HOURLY_MS = 60 * 60 * 1000;
+    setInterval(() => {
+      webPush.runHourlyPushCheck({ source: 'timer' }).catch(err => {
+        console.error('[WebPush:timer] Error:', err.message);
+      });
+    }, HOURLY_MS);
   });
 });

@@ -11,6 +11,58 @@ import { RemindersView } from './components/reminders/RemindersView';
 import { SettingsView } from './components/settings/SettingsView';
 import { TasksView } from './components/tasks/TasksView';
 import { formatTime12, nowTimeHHMM, todayKey } from './lib/dates';
+import { useMobileViewport } from './lib/useViewport';
+import {
+  getExistingPushSubscription,
+  isPushSupported,
+  subscribeBrowserToPush,
+  unsubscribeBrowserFromPush
+} from './lib/webPush';
+
+const HOURLY_INTERVAL_MS = 60 * 60 * 1000; // 1 hour
+const LOCK_MODE_KEY = 'apexx_lock_mode';
+const LAST_HIDDEN_KEY = 'apexx_last_hidden_at';
+const LAST_HOURLY_ALERT_KEY = 'apexx_last_hourly_alert';
+
+const LOCK_DELAY_MS = {
+  immediately: 0,
+  '1min': 60 * 1000,
+  '5min': 5 * 60 * 1000,
+  never: Infinity
+};
+
+function getStoredLockMode() {
+  try {
+    const val = localStorage.getItem(LOCK_MODE_KEY);
+    if (val && val in LOCK_DELAY_MS) return val;
+  } catch {
+    // ignore
+  }
+  return 'immediately';
+}
+
+function getLastHourlyAlert() {
+  try {
+    const n = Number(localStorage.getItem(LAST_HOURLY_ALERT_KEY) || 0);
+    return Number.isFinite(n) ? n : 0;
+  } catch {
+    return 0;
+  }
+}
+
+function formatSentTime(ts) {
+  if (!ts) return '';
+  try {
+    return new Intl.DateTimeFormat('en-NG', {
+      timeZone: 'Africa/Lagos',
+      hour: 'numeric',
+      minute: '2-digit',
+      hour12: true
+    }).format(new Date(ts));
+  } catch {
+    return '';
+  }
+}
 
 function getNotificationPermission() {
   if (typeof window === 'undefined' || !('Notification' in window)) return 'unsupported';
@@ -31,14 +83,49 @@ function saveFiredKey(key) {
   try {
     const set = getFiredSet();
     set.add(key);
-    const trimmed = [...set].slice(-100);
-    localStorage.setItem('apexx_fired_notifications', JSON.stringify(trimmed));
+    localStorage.setItem('apexx_fired_notifications', JSON.stringify([...set].slice(-120)));
   } catch {
     // ignore storage errors
   }
 }
 
+async function sendSystemNotification(title, body, tag = 'apexx-alert') {
+  if (typeof window === 'undefined' || !('Notification' in window)) return false;
+  if (Notification.permission !== 'granted') return false;
+
+  const options = {
+    body,
+    icon: '/icon-192.png',
+    badge: '/favicon.png',
+    tag,
+    renotify: true,
+    data: { url: '/' }
+  };
+
+  // Prefer Service Worker showNotification (required on Android Chrome & iOS PWAs)
+  if ('serviceWorker' in navigator) {
+    try {
+      const reg = await navigator.serviceWorker.ready;
+      if (reg && typeof reg.showNotification === 'function') {
+        await reg.showNotification(title, options);
+        return true;
+      }
+    } catch {
+      // fall through to window Notification fallback
+    }
+  }
+
+  try {
+    new Notification(title, options);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 export default function App() {
+  const { keyboardOpen } = useMobileViewport();
+
   const [authState, setAuthState] = useState({ checking: true, configured: true, authenticated: false });
   const [view, setView] = useState('tasks');
   const [loadingData, setLoadingData] = useState(false);
@@ -48,14 +135,42 @@ export default function App() {
   const [tasks, setTasks] = useState([]);
   const [goalTasks, setGoalTasks] = useState([]);
   const [reminders, setReminders] = useState([]);
-  const [settings, setSettings] = useState({ theme: 'dark', notifications: false });
+  const [settings, setSettings] = useState(() => ({
+    theme: 'dark',
+    notifications: false,
+    lockMode: getStoredLockMode()
+  }));
   const [weekChart, setWeekChart] = useState([]);
   const [chat, setChat] = useState([]);
   const [sendingChat, setSendingChat] = useState(false);
 
   const [permissionState, setPermissionState] = useState(getNotificationPermission);
+  const [pushState, setPushState] = useState({
+    configured: false,
+    publicKey: '',
+    subscribed: false,
+    deviceCount: 0,
+    lastSentAt: null,
+    supported: isPushSupported()
+  });
   const [activeNotification, setActiveNotification] = useState(null);
+  const [lastSentTs, setLastSentTs] = useState(getLastHourlyAlert);
   const toastTimerRef = useRef(null);
+  const lockModeRef = useRef(settings.lockMode || 'immediately');
+  const authRef = useRef(false);
+
+  useEffect(() => {
+    lockModeRef.current = settings.lockMode || 'immediately';
+    try {
+      localStorage.setItem(LOCK_MODE_KEY, lockModeRef.current);
+    } catch {
+      // ignore
+    }
+  }, [settings.lockMode]);
+
+  useEffect(() => {
+    authRef.current = authState.authenticated;
+  }, [authState.authenticated]);
 
   // Sync theme class with settings.theme
   useEffect(() => {
@@ -73,21 +188,101 @@ export default function App() {
   }, []);
 
   const triggerBrowserAndInApp = useCallback(
-    (item) => {
+    async (item) => {
       showInAppNotification(item);
-      if (typeof window !== 'undefined' && 'Notification' in window && Notification.permission === 'granted') {
-        try {
-          new Notification(item.title, {
-            body: item.body || item.eyebrow || 'Apexx Tracker',
-            icon: '/icon-192.png'
-          });
-        } catch {
-          // ignore if blocked in mobile webview
-        }
-      }
+      await sendSystemNotification(item.title, item.body || item.eyebrow || 'Apexx Tracker', item.id || 'apexx');
     },
     [showInAppNotification]
   );
+
+  const buildHourlyDigest = useCallback(() => {
+    const today = todayKey();
+    const openTasks = tasks.filter(t => !t.done && t.due === today);
+    const openGoalTasks = goalTasks.filter(gt => !gt.done);
+    const pendingRems = reminders.filter(r => !r.done);
+    const behindGoals = goals.filter(g => g.paceStatus === 'behind');
+
+    const totalOpen = openTasks.length + openGoalTasks.length + pendingRems.length;
+    if (totalOpen === 0 && behindGoals.length === 0) return null;
+
+    const parts = [];
+    if (openTasks.length > 0) parts.push(`${openTasks.length} task${openTasks.length === 1 ? '' : 's'}`);
+    if (openGoalTasks.length > 0) parts.push(`${openGoalTasks.length} goal task${openGoalTasks.length === 1 ? '' : 's'}`);
+    if (pendingRems.length > 0) parts.push(`${pendingRems.length} reminder${pendingRems.length === 1 ? '' : 's'}`);
+
+    const title =
+      pendingRems.length > 0 && openTasks.length === 0
+        ? pendingRems[0].text
+        : `Hourly check-in: ${parts.join(', ')} left`;
+
+    const bodyLines = [];
+    if (openTasks.length > 0) bodyLines.push(`Next task: “${openTasks[0].title}”.`);
+    if (behindGoals.length > 0) bodyLines.push(`Behind on: ${behindGoals.map(g => g.title).join(', ')}.`);
+    if (bodyLines.length === 0 && pendingRems.length > 0) {
+      bodyLines.push(`${pendingRems.length} pending reminder${pendingRems.length === 1 ? '' : 's'} waiting.`);
+    }
+
+    return {
+      id: `hourly_${today}_${nowTimeHHMM()}`,
+      kind: behindGoals.length > 0 && openTasks.length === 0 ? 'goal' : 'reminder',
+      tone: behindGoals.length > 0 ? 'ember' : 'mint',
+      eyebrow: `Hourly Check-In · ${formatTime12(nowTimeHHMM())}`,
+      title,
+      body: bodyLines.join(' '),
+      openLabel: openTasks.length > 0 ? 'Open tasks' : 'Open reminders',
+      targetView: openTasks.length > 0 ? 'tasks' : 'reminders'
+    };
+  }, [tasks, goalTasks, reminders, goals]);
+
+  const forceLock = useCallback(async (clearServer = true) => {
+    setAuthState(prev => ({ ...prev, authenticated: false }));
+    setGoals([]);
+    setHistory([]);
+    setTasks([]);
+    setGoalTasks([]);
+    setReminders([]);
+    setChat([]);
+    setActiveNotification(null);
+    if (clearServer) {
+      api.logout().catch(() => {});
+    }
+  }, []);
+
+  const syncPushStatus = useCallback(async (notificationsEnabled) => {
+    try {
+      const status = await api.fetchPushStatus();
+      const existingSub = await getExistingPushSubscription();
+      let isSubscribed = Boolean(existingSub);
+
+      // Re-sync existing browser subscription to server if notifications are ON
+      if (notificationsEnabled && status.configured && status.publicKey && !existingSub && Notification.permission === 'granted' && isPushSupported()) {
+        try {
+          const freshSub = await subscribeBrowserToPush(status.publicKey);
+          await api.subscribePushDevice(freshSub);
+          isSubscribed = true;
+        } catch {
+          // ignore silent background sync failure
+        }
+      } else if (existingSub && notificationsEnabled) {
+        try {
+          await api.subscribePushDevice(existingSub.toJSON ? existingSub.toJSON() : existingSub);
+        } catch {
+          // ignore
+        }
+      }
+
+      setPushState({
+        configured: Boolean(status.configured),
+        publicKey: status.publicKey || '',
+        subscribed: isSubscribed,
+        deviceCount: Number(status.deviceCount) || 0,
+        lastSentAt: status.lastSentAt || null,
+        supported: isPushSupported()
+      });
+    } catch {
+      // ignore if push status endpoint fails transiently
+    }
+  }, []);
 
   const refreshData = useCallback(async () => {
     const data = await api.fetchBootstrap();
@@ -96,18 +291,42 @@ export default function App() {
     setTasks(data.tasks || []);
     setGoalTasks(data.goalTasks || []);
     setReminders(data.reminders || []);
-    setSettings(data.settings || { theme: 'dark', notifications: false });
+    const nextSettings = {
+      theme: data.settings?.theme || 'dark',
+      notifications: Boolean(data.settings?.notifications),
+      lockMode: data.settings?.lockMode || 'immediately'
+    };
+    setSettings(nextSettings);
     setWeekChart(data.weekChart || []);
     setChat(data.chat || []);
-  }, []);
+    await syncPushStatus(nextSettings.notifications);
+  }, [syncPushStatus]);
 
-  // Check authentication on initial mount
+  // Check authentication on initial mount (honoring auto-lock setting)
   useEffect(() => {
     let mounted = true;
+    const storedMode = getStoredLockMode();
+    const shouldLockOnFreshLoad = storedMode === 'immediately';
+
+    let hiddenAt = 0;
+    try {
+      hiddenAt = Number(localStorage.getItem(LAST_HIDDEN_KEY) || 0);
+    } catch {
+      hiddenAt = 0;
+    }
+    const elapsedAway = hiddenAt > 0 ? Date.now() - hiddenAt : Infinity;
+    const exceededGrace =
+      shouldLockOnFreshLoad || (storedMode !== 'never' && elapsedAway >= LOCK_DELAY_MS[storedMode]);
+
     api
       .checkAuthStatus()
       .then(async status => {
         if (!mounted) return;
+        if (status.authenticated && exceededGrace) {
+          await api.logout().catch(() => {});
+          setAuthState({ checking: false, configured: status.configured, authenticated: false });
+          return;
+        }
         setAuthState({
           checking: false,
           configured: status.configured,
@@ -136,21 +355,67 @@ export default function App() {
     };
   }, [refreshData]);
 
-  // Browser notification scheduler (Africa/Lagos time — zero Telegram)
+  // Auto-lock when leaving the PWA/tab and coming back
   useEffect(() => {
-    if (!authState.authenticated || !settings.notifications) return;
+    const onHidden = () => {
+      try {
+        localStorage.setItem(LAST_HIDDEN_KEY, String(Date.now()));
+      } catch {
+        // ignore
+      }
+      if (authRef.current && lockModeRef.current === 'immediately') {
+        forceLock(true);
+      }
+    };
 
-    function checkDueReminders() {
+    const onVisible = () => {
+      const mode = lockModeRef.current || 'immediately';
+      if (!authRef.current || mode === 'never') return;
+      let hiddenAt = 0;
+      try {
+        hiddenAt = Number(localStorage.getItem(LAST_HIDDEN_KEY) || 0);
+      } catch {
+        hiddenAt = 0;
+      }
+      if (hiddenAt > 0 && Date.now() - hiddenAt >= (LOCK_DELAY_MS[mode] ?? 0)) {
+        forceLock(true);
+      }
+    };
+
+    const handleVisibility = () => {
+      if (document.visibilityState === 'hidden') onHidden();
+      else if (document.visibilityState === 'visible') onVisible();
+    };
+
+    document.addEventListener('visibilitychange', handleVisibility);
+    window.addEventListener('pagehide', onHidden);
+    window.addEventListener('pageshow', onVisible);
+
+    return () => {
+      document.removeEventListener('visibilitychange', handleVisibility);
+      window.removeEventListener('pagehide', onHidden);
+      window.removeEventListener('pageshow', onVisible);
+    };
+  }, [forceLock]);
+
+  // Hourly + exact-time browser notification engine (uses Service Worker for mobile PWAs)
+  useEffect(() => {
+    if (!authState.authenticated || !settings.notifications) return undefined;
+
+    const runCheck = () => {
       const today = todayKey();
       const nowHHMM = nowTimeHHMM();
       const fired = getFiredSet();
 
+      // 1. Check timed reminders matching current Lagos HH:MM
+      let firedTimed = false;
       reminders.forEach(rem => {
         if (rem.done || !rem.time) return;
         if (rem.time !== nowHHMM) return;
         const key = `${rem.id}_${today}_${nowHHMM}`;
         if (fired.has(key)) return;
         saveFiredKey(key);
+        firedTimed = true;
         triggerBrowserAndInApp({
           id: key,
           kind: 'reminder',
@@ -160,15 +425,34 @@ export default function App() {
           title: rem.text,
           body: 'Scheduled for right now (Lagos time).',
           actionLabel: 'Mark done',
-          openLabel: 'Open reminders'
+          openLabel: 'Open reminders',
+          targetView: 'reminders'
         });
       });
-    }
 
-    checkDueReminders();
-    const interval = setInterval(checkDueReminders, 30000);
+      // 2. Hourly digest notification (every 60 minutes)
+      if (!firedTimed) {
+        const lastSent = getLastHourlyAlert();
+        const now = Date.now();
+        if (now - lastSent >= HOURLY_INTERVAL_MS) {
+          const digest = buildHourlyDigest();
+          if (digest) {
+            try {
+              localStorage.setItem(LAST_HOURLY_ALERT_KEY, String(now));
+            } catch {
+              // ignore
+            }
+            setLastSentTs(now);
+            triggerBrowserAndInApp(digest);
+          }
+        }
+      }
+    };
+
+    runCheck();
+    const interval = setInterval(runCheck, 30000);
     return () => clearInterval(interval);
-  }, [authState.authenticated, settings.notifications, reminders, triggerBrowserAndInApp]);
+  }, [authState.authenticated, settings.notifications, reminders, buildHourlyDigest, triggerBrowserAndInApp]);
 
   function handleViewChange(next) {
     setView(next);
@@ -177,6 +461,11 @@ export default function App() {
 
   async function handleUnlock(passcode) {
     await api.loginWithPasscode(passcode);
+    try {
+      localStorage.setItem(LAST_HIDDEN_KEY, String(Date.now()));
+    } catch {
+      // ignore
+    }
     setAuthState(prev => ({ ...prev, authenticated: true }));
     setLoadingData(true);
     try {
@@ -187,14 +476,7 @@ export default function App() {
   }
 
   async function handleLogout() {
-    await api.logout();
-    setAuthState(prev => ({ ...prev, authenticated: false }));
-    setGoals([]);
-    setHistory([]);
-    setTasks([]);
-    setGoalTasks([]);
-    setReminders([]);
-    setChat([]);
+    await forceLock(true);
   }
 
   async function runSafely(fn) {
@@ -202,16 +484,19 @@ export default function App() {
       return await fn();
     } catch (err) {
       if (err.status === 401) {
-        setAuthState(prev => ({ ...prev, authenticated: false }));
+        await forceLock(false);
         return null;
       }
-      showInAppNotification({
-        id: `err_${Date.now()}`,
-        kind: 'reminder',
-        tone: 'ember',
-        eyebrow: 'Something went wrong',
-        title: err.message || 'Could not save that change'
-      }, 6000);
+      showInAppNotification(
+        {
+          id: `err_${Date.now()}`,
+          kind: 'reminder',
+          tone: 'ember',
+          eyebrow: 'Something went wrong',
+          title: err.message || 'Could not save that change'
+        },
+        6000
+      );
       return null;
     }
   }
@@ -300,38 +585,115 @@ export default function App() {
 
   // --- SETTINGS ---
   const handleUpdateSettings = async updates => {
-    if (updates.notifications === true && typeof window !== 'undefined' && 'Notification' in window) {
-      if (Notification.permission === 'default') {
-        try {
-          const result = await Notification.requestPermission();
-          setPermissionState(result);
-        } catch {
-          // ignore
+    if (updates.notifications === true) {
+      if (typeof window !== 'undefined' && 'Notification' in window) {
+        if (Notification.permission === 'default') {
+          try {
+            const result = await Notification.requestPermission();
+            setPermissionState(result);
+          } catch {
+            // ignore
+          }
+        } else {
+          setPermissionState(Notification.permission);
         }
-      } else {
-        setPermissionState(Notification.permission);
       }
+
+      // Subscribe this device for true background Web Push
+      if (pushState.configured && pushState.publicKey && isPushSupported()) {
+        try {
+          const sub = await subscribeBrowserToPush(pushState.publicKey);
+          const saved = await api.subscribePushDevice(sub);
+          setPushState(prev => ({ ...prev, subscribed: true, deviceCount: saved.count || prev.deviceCount }));
+        } catch (err) {
+          showInAppNotification(
+            {
+              id: `push_err_${Date.now()}`,
+              kind: 'reminder',
+              tone: 'ember',
+              eyebrow: 'Web Push',
+              title: 'In-app alerts on, push needs permission',
+              body: err.message || 'Enable notifications in your browser settings for closed-app alerts.'
+            },
+            7000
+          );
+        }
+      }
+
+      // Reset hourly timer so enabling immediately sends a check-in if items are pending
+      try {
+        localStorage.removeItem(LAST_HOURLY_ALERT_KEY);
+      } catch {
+        // ignore
+      }
+      setLastSentTs(0);
+    } else if (updates.notifications === false) {
+      const endpoint = await unsubscribeBrowserFromPush();
+      if (endpoint) {
+        await api.unsubscribePushDevice(endpoint).catch(() => {});
+      }
+      setPushState(prev => ({ ...prev, subscribed: false }));
     }
 
     await runSafely(async () => {
       const updated = await api.updateSettings(updates);
       setSettings(updated);
+      await syncPushStatus(updated.notifications);
     });
   };
 
-  function handleTestNotification() {
-    const behindGoal = goals.find(g => g.paceStatus === 'behind');
-    triggerBrowserAndInApp({
-      id: `test_${Date.now()}`,
-      kind: behindGoal ? 'goal' : 'reminder',
-      tone: 'mint',
-      eyebrow: 'Notification Preview · Lagos',
-      title: behindGoal ? `Check in on “${behindGoal.title}”` : 'Your reminders look like this',
-      body: behindGoal
-        ? `Currently at ${behindGoal.progressPercent}% with ${behindGoal.daysLeft} days left.`
-        : 'Glass card notifications match your theme in both dark and light mode.',
-      openLabel: behindGoal ? 'View goals' : 'Open reminders'
-    });
+  async function handleTestNotification() {
+    if (typeof window !== 'undefined' && 'Notification' in window && Notification.permission === 'default') {
+      try {
+        const result = await Notification.requestPermission();
+        setPermissionState(result);
+      } catch {
+        // ignore
+      }
+    }
+
+    // If Web Push is configured, ensure this device is subscribed and send a real server push
+    let serverPushInfo = '';
+    if (pushState.configured && isPushSupported() && Notification.permission === 'granted') {
+      try {
+        const sub = await subscribeBrowserToPush(pushState.publicKey);
+        await api.subscribePushDevice(sub);
+        const pushRes = await api.sendTestPushNotification();
+        if (pushRes.status === 'sent') {
+          serverPushInfo = `Real Web Push sent to ${pushRes.sent} device${pushRes.sent === 1 ? '' : 's'}!`;
+          await syncPushStatus(settings.notifications);
+        }
+      } catch (err) {
+        serverPushInfo = `In-app card shown (server push: ${err.message}).`;
+      }
+    }
+
+    const digest = buildHourlyDigest();
+    const item = digest
+      ? { ...digest, body: serverPushInfo ? `${digest.body} ${serverPushInfo}` : digest.body }
+      : {
+          id: `test_${Date.now()}`,
+          kind: 'reminder',
+          tone: 'mint',
+          eyebrow: 'Notification Preview · Lagos',
+          title: serverPushInfo ? 'Server Web Push sent' : 'Hourly alerts are working',
+          body:
+            serverPushInfo ||
+            'Glass card notifications match your theme in both dark and light mode.',
+          openLabel: 'Open reminders',
+          targetView: 'reminders'
+        };
+    await showInAppNotification(item);
+    if (!serverPushInfo) {
+      await sendSystemNotification(item.title, item.body, item.id);
+    }
+    const now = Date.now();
+    try {
+      localStorage.setItem(LAST_HOURLY_ALERT_KEY, String(now));
+    } catch {
+      // ignore
+    }
+    setLastSentTs(now);
   }
 
   // --- ASSISTANT ---
@@ -349,7 +711,7 @@ export default function App() {
       if (res.changed) await refreshData();
     } catch (err) {
       if (err.status === 401) {
-        setAuthState(prev => ({ ...prev, authenticated: false }));
+        await forceLock(false);
         return;
       }
       setChat(prev => [
@@ -423,13 +785,17 @@ export default function App() {
           setActiveNotification(null);
         }}
         onOpen={item => {
-          if (item.kind === 'goal') handleViewChange('goals');
-          else handleViewChange('reminders');
+          handleViewChange(item.targetView || (item.kind === 'goal' ? 'goals' : 'reminders'));
           setActiveNotification(null);
         }}
       />
 
-      <main className="relative mx-auto flex min-h-dvh w-full max-w-lg flex-col px-4 pb-36 pt-7 sm:px-6 sm:pt-10 md:max-w-xl">
+      <main
+        className={`relative mx-auto flex w-full max-w-lg flex-col px-4 pt-6 sm:px-6 sm:pt-10 md:max-w-xl ${
+          keyboardOpen ? 'pb-6' : 'pb-36'
+        }`}
+        style={{ minHeight: 'var(--vvh, 100dvh)' }}
+      >
         <div key={view} className="page-enter flex flex-1 flex-col">
           {view === 'tasks' ? (
             <TasksView
@@ -470,6 +836,13 @@ export default function App() {
             <SettingsView
               settings={settings}
               permissionState={permissionState}
+              pushState={pushState}
+              notificationMeta={{
+                lastSentLabel:
+                  pushState.lastSentAt || lastSentTs
+                    ? formatSentTime(pushState.lastSentAt || lastSentTs)
+                    : ''
+              }}
               onUpdateSettings={handleUpdateSettings}
               onTestNotification={handleTestNotification}
               onLogout={handleLogout}
@@ -480,6 +853,7 @@ export default function App() {
             <AssistantView
               messages={chat}
               sending={sendingChat}
+              keyboardOpen={keyboardOpen}
               onSend={handleSendChat}
               onResolveProposal={handleResolveProposal}
               onUndo={handleUndoAction}
@@ -489,7 +863,12 @@ export default function App() {
         </div>
       </main>
 
-      <BottomNav view={view} onView={handleViewChange} pendingBadge={pendingRemindersCount} />
+      <BottomNav
+        view={view}
+        onView={handleViewChange}
+        pendingBadge={pendingRemindersCount}
+        hidden={keyboardOpen}
+      />
     </>
   );
 }

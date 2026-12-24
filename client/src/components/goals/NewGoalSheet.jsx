@@ -240,7 +240,7 @@ function NewGoalForm({ onCreate, onClose }) {
         ) : null}
       </div>
 
-      <div className="mt-5 flex items-center gap-2.5">
+      <div className="sticky bottom-0 -mx-5 mt-5 flex items-center gap-2.5 border-t border-foreground/10 bg-[var(--sheet-bg)] px-5 pb-1 pt-3 backdrop-blur-xl sm:-mx-6 sm:px-6">
         <GlassButton variant="glass" onClick={goBack} className="flex-none px-5">
           {step === 0 ? 'Cancel' : 'Back'}
         </GlassButton>

@@ -107,6 +107,15 @@ const initDB = async () => {
         used BOOLEAN DEFAULT false,
         createdAt BIGINT NOT NULL
       );
+
+      CREATE TABLE IF NOT EXISTS push_subscriptions (
+        endpoint TEXT PRIMARY KEY,
+        p256dh TEXT NOT NULL,
+        auth TEXT NOT NULL,
+        userAgent TEXT DEFAULT '',
+        createdAt BIGINT NOT NULL,
+        updatedAt BIGINT NOT NULL
+      );
     `);
 
     // Ensure default settings exist without overwriting existing choices
@@ -114,6 +123,8 @@ const initDB = async () => {
       INSERT INTO app_settings (key, value) VALUES ('theme', 'dark')
       ON CONFLICT (key) DO NOTHING;
       INSERT INTO app_settings (key, value) VALUES ('notifications', 'false')
+      ON CONFLICT (key) DO NOTHING;
+      INSERT INTO app_settings (key, value) VALUES ('lockMode', 'immediately')
       ON CONFLICT (key) DO NOTHING;
     `);
 

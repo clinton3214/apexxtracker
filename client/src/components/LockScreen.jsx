@@ -23,7 +23,10 @@ export function LockScreen({ configured, onUnlock }) {
   }
 
   return (
-    <main className="relative flex min-h-dvh items-center justify-center px-4 py-10">
+    <main
+      className="relative flex w-full items-center justify-center overflow-y-auto px-4 py-8"
+      style={{ minHeight: 'var(--vvh, 100dvh)' }}
+    >
       <AmbientBackdrop />
       <GlassCard glow="ember" pos="bottom" className="page-enter w-full max-w-sm rounded-[30px] p-6 sm:p-7">
         <div className="flex flex-col items-center text-center">

@@ -9,15 +9,19 @@ const ITEMS = [
   { view: 'settings', label: 'Settings', icon: Settings }
 ];
 
-export function BottomNav({ view, onView, pendingBadge = 0 }) {
+export function BottomNav({ view, onView, pendingBadge = 0, hidden = false }) {
   const assistantActive = view === 'assistant';
 
   return (
     <nav
       aria-label="Primary"
-      className="pointer-events-none fixed inset-x-0 bottom-[max(0.9rem,env(safe-area-inset-bottom))] z-40 flex justify-center px-3"
+      aria-hidden={hidden}
+      className={cn(
+        'pointer-events-none fixed inset-x-0 bottom-[max(0.9rem,env(safe-area-inset-bottom))] z-40 flex justify-center px-3 transition-all duration-200',
+        hidden && 'translate-y-28 opacity-0'
+      )}
     >
-      <div className="pointer-events-auto flex items-center gap-2.5">
+      <div className={cn('flex items-center gap-2.5', hidden ? 'pointer-events-none' : 'pointer-events-auto')}>
         <div className="glass glass-nav glass-ember glow-bottom flex items-center gap-0.5 rounded-full p-1.5">
           {ITEMS.map(item => {
             const active = view === item.view;

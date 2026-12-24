@@ -183,7 +183,10 @@ export function Sheet({ open, onOpenChange, title, eyebrow, children }) {
         onClick={() => onOpenChange(false)}
         aria-hidden
       />
-      <div className="sheet-popup relative z-10 flex max-h-[88dvh] w-full max-w-lg flex-col rounded-t-[30px] border border-b-0 border-[var(--sheet-edge)] bg-[var(--sheet-bg)] shadow-[0_-30px_80px_-24px_rgba(0,0,0,0.65)] outline-none backdrop-blur-2xl">
+      <div
+        className="sheet-popup relative z-10 flex w-full max-w-lg flex-col rounded-t-[30px] border border-b-0 border-[var(--sheet-edge)] bg-[var(--sheet-bg)] shadow-[0_-30px_80px_-24px_rgba(0,0,0,0.65)] outline-none backdrop-blur-2xl"
+        style={{ maxHeight: 'min(90dvh, calc(var(--vvh, 90dvh) - 12px))' }}
+      >
         <div aria-hidden className="mx-auto mt-3 h-1.5 w-11 shrink-0 rounded-full bg-foreground/20" />
         <header className="flex shrink-0 items-start justify-between gap-4 px-5 pb-3 pt-4 sm:px-6">
           <div className="min-w-0">
@@ -203,7 +206,7 @@ export function Sheet({ open, onOpenChange, title, eyebrow, children }) {
             <X className="size-4" aria-hidden />
           </button>
         </header>
-        <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-5 pb-[max(1.5rem,env(safe-area-inset-bottom))] sm:px-6">
+        <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] sm:px-6">
           {children}
         </div>
       </div>
