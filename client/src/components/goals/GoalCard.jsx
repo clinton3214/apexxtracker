@@ -1,16 +1,30 @@
-import React from 'react';
-import { Flame } from 'lucide-react';
+import React, { useState } from 'react';
+import { Check, Flame } from 'lucide-react';
 import { ProgressBar } from '../ui/Glass';
 import { GOAL_STATUS_META } from '../../lib/goalMeta';
 import { cn } from '../../lib/cn';
 
-export function GoalCard({ goal, onOpen }) {
+export function GoalCard({ goal, onOpen, onCheckIn }) {
+  const [busy, setBusy] = useState(false);
   const statusKey = goal.paceStatus || 'on-track';
   const meta = GOAL_STATUS_META[statusKey] || GOAL_STATUS_META['on-track'];
   const pct = Math.min(100, Math.max(0, Number(goal.progressPercent) || 0));
   const daysLeft = Math.max(0, Number(goal.daysLeft ?? (goal.totalDays - goal.completedDays)) || 0);
   const daysLabel = daysLeft === 0 ? 'Final day' : daysLeft === 1 ? '1 day left' : `${daysLeft} days left`;
   const streakLabel = goal.streak > 0 ? `${goal.streak} day streak` : 'No streak yet';
+  const stepPct = Math.max(0, Number(goal.dailyStepPercent ?? Math.round(100 / Math.max(1, goal.totalDays))) || 0);
+  const canCheckIn = goal.status !== 'completed' && (goal.checkedInToday || pct < 100);
+
+  async function handleCheckInClick(e) {
+    e.stopPropagation();
+    if (!onCheckIn || busy) return;
+    setBusy(true);
+    try {
+      await onCheckIn(goal.id, Boolean(goal.checkedInToday));
+    } finally {
+      setBusy(false);
+    }
+  }
 
   return (
     <article
@@ -44,23 +58,49 @@ export function GoalCard({ goal, onOpen }) {
         </span>
       </div>
 
-      <div className="mt-4 flex items-center justify-between gap-3 text-xs text-muted-foreground">
-        <span>{daysLabel}</span>
-        <span
-          className={cn(
-            'inline-flex items-center gap-1.5 rounded-full border border-foreground/10 px-2.5 py-1 font-medium',
-            goal.streak > 0 ? 'text-foreground/90' : 'text-muted-foreground'
-          )}
-        >
-          <Flame
+      <div className="mt-4 flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
+        <div className="flex items-center gap-2">
+          <span>{daysLabel}</span>
+          <span
             className={cn(
-              'size-3.5',
-              goal.streak > 0 ? (meta.glow === 'mint' ? 'text-accent' : 'text-ember') : 'text-muted-foreground'
+              'inline-flex items-center gap-1 rounded-full border border-foreground/10 px-2 py-0.5 font-medium',
+              goal.streak > 0 ? 'text-foreground/90' : 'text-muted-foreground'
             )}
-            aria-hidden
-          />
-          {streakLabel}
-        </span>
+          >
+            <Flame
+              className={cn(
+                'size-3.5',
+                goal.streak > 0 ? (meta.glow === 'mint' ? 'text-accent' : 'text-ember') : 'text-muted-foreground'
+              )}
+              aria-hidden
+            />
+            {streakLabel}
+          </span>
+        </div>
+
+        {canCheckIn && onCheckIn ? (
+          <button
+            type="button"
+            disabled={busy}
+            onClick={handleCheckInClick}
+            aria-label={
+              goal.checkedInToday
+                ? `Unmark “${goal.title}” for today`
+                : `Mark “${goal.title}” for the day (+${stepPct}%)`
+            }
+            className={cn(
+              'relative z-10 inline-flex h-8 shrink-0 items-center gap-1.5 rounded-full border px-3 text-[11px] font-medium transition-all duration-200 active:scale-[0.96] disabled:opacity-50',
+              goal.checkedInToday
+                ? 'glass-mint border-accent/35 bg-accent/15 text-accent hover:brightness-110'
+                : 'glass-primary hover:brightness-110'
+            )}
+          >
+            <Check className="size-3.5" strokeWidth={2.5} aria-hidden />
+            {goal.checkedInToday
+              ? 'Marked today'
+              : `Mark today${stepPct > 0 ? ` (+${stepPct}%)` : ''}`}
+          </button>
+        ) : null}
       </div>
 
       <button

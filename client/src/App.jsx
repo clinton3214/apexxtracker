@@ -526,6 +526,30 @@ export default function App() {
       await refreshData();
     });
 
+  const handleCheckInGoal = (id, undo = false) =>
+    runSafely(async () => {
+      const updated = await api.checkInGoal(id, undo);
+      await refreshData();
+      if (updated && !undo) {
+        const isFinal = updated.progressPercent >= 100;
+        showInAppNotification(
+          {
+            id: `checkin_${id}_${Date.now()}`,
+            kind: 'goal',
+            tone: 'mint',
+            eyebrow: isFinal ? 'Goal reached 100%!' : 'Marked for the day',
+            title: isFinal
+              ? `“${updated.title}” is ready to complete`
+              : `Day ${updated.completedDays} of ${updated.totalDays} logged`,
+            body: `Progress moved to ${updated.progressPercent}%${updated.streak > 0 ? ` · ${updated.streak} day streak` : ''}.`,
+            openLabel: 'Open goals',
+            targetView: 'goals'
+          },
+          4500
+        );
+      }
+    });
+
   const handleDeleteGoal = id =>
     runSafely(async () => {
       await api.deleteGoal(id);
@@ -817,6 +841,7 @@ export default function App() {
               history={history}
               onCreateGoal={handleCreateGoal}
               onUpdateGoal={handleUpdateGoal}
+              onCheckInGoal={handleCheckInGoal}
               onCompleteGoal={handleCompleteGoal}
               onRestoreGoal={handleRestoreGoal}
               onDeleteGoal={handleDeleteGoal}

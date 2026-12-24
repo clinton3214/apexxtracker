@@ -12,6 +12,7 @@ export function GoalsView({
   history,
   onCreateGoal,
   onUpdateGoal,
+  onCheckInGoal,
   onCompleteGoal,
   onRestoreGoal,
   onDeleteGoal
@@ -55,7 +56,11 @@ export function GoalsView({
           <ul className="flex flex-col gap-3">
             {goals.map(goal => (
               <li key={goal.id}>
-                <GoalCard goal={goal} onOpen={() => setSelectedId(goal.id)} />
+                <GoalCard
+                  goal={goal}
+                  onOpen={() => setSelectedId(goal.id)}
+                  onCheckIn={onCheckInGoal}
+                />
               </li>
             ))}
           </ul>
@@ -126,6 +131,7 @@ export function GoalsView({
           if (!open) setSelectedId(null);
         }}
         onUpdate={onUpdateGoal}
+        onCheckIn={onCheckInGoal}
         onComplete={onCompleteGoal}
         onDelete={async id => {
           await onDeleteGoal(id);

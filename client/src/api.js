@@ -36,6 +36,11 @@ export const updateGoal = (id, updates) =>
   request(`/goals/${encodeURIComponent(id)}`, { method: 'PUT', body: JSON.stringify(updates) });
 export const restoreGoal = (id) =>
   request(`/goals/${encodeURIComponent(id)}/restore`, { method: 'POST' });
+export const checkInGoal = (id, undo = false) =>
+  request(`/goals/${encodeURIComponent(id)}/checkin`, {
+    method: 'POST',
+    body: JSON.stringify({ undo })
+  });
 export const deleteGoal = (id) =>
   request(`/goals/${encodeURIComponent(id)}`, { method: 'DELETE' });
 

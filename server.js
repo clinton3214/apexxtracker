@@ -167,6 +167,17 @@ app.post('/api/goals/:id/restore', async (req, res) => {
   }
 });
 
+app.post('/api/goals/:id/checkin', async (req, res) => {
+  try {
+    const undo = Boolean(req.body?.undo);
+    const updated = await actions.checkInGoal(req.params.id, { undo });
+    res.json(updated);
+  } catch (error) {
+    const status = error.message === 'Goal not found.' ? 404 : 400;
+    res.status(status).json({ error: error.message });
+  }
+});
+
 app.delete('/api/goals/:id', async (req, res) => {
   try {
     const result = await actions.deleteGoal(req.params.id);

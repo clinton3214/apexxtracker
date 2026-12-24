@@ -5,7 +5,7 @@ import { WEEKDAY_LONG, WEEKDAY_SHORT, formatRelativePast, weekdayIndex } from '.
 import { GOAL_STATUS_META } from '../../lib/goalMeta';
 import { cn } from '../../lib/cn';
 
-export function GoalDetailSheet({ goal, onOpenChange, onUpdate, onComplete, onDelete }) {
+export function GoalDetailSheet({ goal, onOpenChange, onUpdate, onCheckIn, onComplete, onDelete }) {
   return (
     <Sheet
       open={Boolean(goal)}
@@ -18,6 +18,7 @@ export function GoalDetailSheet({ goal, onOpenChange, onUpdate, onComplete, onDe
           key={goal.id}
           goal={goal}
           onUpdate={onUpdate}
+          onCheckIn={onCheckIn}
           onComplete={() => onComplete(goal.id)}
           onDelete={() => onDelete(goal.id)}
           onClose={() => onOpenChange(false)}
@@ -27,11 +28,12 @@ export function GoalDetailSheet({ goal, onOpenChange, onUpdate, onComplete, onDe
   );
 }
 
-function GoalDetailContent({ goal, onUpdate, onComplete, onDelete, onClose }) {
+function GoalDetailContent({ goal, onUpdate, onCheckIn, onComplete, onDelete, onClose }) {
   const [confirming, setConfirming] = useState(false);
   const [editing, setEditing] = useState(false);
   const [sliderValue, setSliderValue] = useState(Number(goal.progressPercent) || 0);
   const [savingPct, setSavingPct] = useState(false);
+  const [checkingIn, setCheckingIn] = useState(false);
 
   const [editTitle, setEditTitle] = useState(goal.title);
   const [editDesc, setEditDesc] = useState(goal.description || '');
@@ -51,6 +53,11 @@ function GoalDetailContent({ goal, onUpdate, onComplete, onDelete, onClose }) {
   const streakLabel = goal.streak > 0 ? `${goal.streak} day streak` : 'No streak yet';
   const todayIdx = weekdayIndex();
   const sliderChanged = sliderValue !== currentPct;
+  const nextPct = Math.min(
+    100,
+    Number(goal.nextProgressPercent ?? Math.round((Math.min(goal.totalDays, goal.completedDays + 1) / Math.max(1, goal.totalDays)) * 100)) || 0
+  );
+  const stepPct = Math.max(0, nextPct - currentPct);
 
   async function handleSaveSlider() {
     setSavingPct(true);
@@ -58,6 +65,16 @@ function GoalDetailContent({ goal, onUpdate, onComplete, onDelete, onClose }) {
       await onUpdate(goal.id, { progressPercent: sliderValue });
     } finally {
       setSavingPct(false);
+    }
+  }
+
+  async function handleCheckIn() {
+    if (!onCheckIn || checkingIn) return;
+    setCheckingIn(true);
+    try {
+      await onCheckIn(goal.id, Boolean(goal.checkedInToday));
+    } finally {
+      setCheckingIn(false);
     }
   }
 
@@ -168,6 +185,27 @@ function GoalDetailContent({ goal, onUpdate, onComplete, onDelete, onClose }) {
                   <Save className="size-3.5" aria-hidden />
                   {savingPct ? 'Saving…' : `Save ${sliderValue}%`}
                 </GlassButton>
+              </div>
+            ) : goal.status !== 'completed' && onCheckIn && (goal.checkedInToday || currentPct < 100) ? (
+              <div className="mt-4 flex flex-col gap-1.5 border-t border-foreground/10 pt-3">
+                <GlassButton
+                  variant={goal.checkedInToday ? 'mint' : 'primary'}
+                  className="w-full"
+                  disabled={checkingIn}
+                  onClick={handleCheckIn}
+                >
+                  <Check className="size-4" strokeWidth={2.5} aria-hidden />
+                  {checkingIn
+                    ? 'Updating…'
+                    : goal.checkedInToday
+                      ? 'Marked for today · Tap to undo'
+                      : `Mark goal for the day${stepPct > 0 ? ` (${currentPct}% → ${nextPct}%)` : ''}`}
+                </GlassButton>
+                <p className="text-center text-[11px] text-muted-foreground">
+                  {goal.checkedInToday
+                    ? 'Today is logged. Slider moved forward automatically.'
+                    : `Adds 1 day of ${goal.totalDays} and moves the slider forward automatically.`}
+                </p>
               </div>
             ) : null}
           </GlassCard>
